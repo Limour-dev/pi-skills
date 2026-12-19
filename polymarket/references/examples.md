@@ -66,13 +66,10 @@ polymarket resolve "https://polymarket.com/event/will-the-us-confirm-that-aliens
 }
 ```
 
-Pick one, or better, chart the whole term structure:
+Compare the deadlines in one call using the candidate market IDs:
 
 ```bash
-for i in 1 2 3 4 5 6 7; do
-  polymarket price will-the-us-confirm-that-aliens-exist-before-2027 --market $i \
-    | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['question'], d['midpoint'])"
-done
+polymarket price 2009849 2034723 --fields question,midpoint
 ```
 
 The shape across deadlines is usually the actual insight — a single market's

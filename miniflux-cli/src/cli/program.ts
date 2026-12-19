@@ -5,6 +5,7 @@
  * The client factory is injected so tests can supply a mock-backed client.
  */
 import { readFileSync } from "node:fs";
+import { Readable } from "node:stream";
 import type { MinifluxClient } from "../api/client.ts";
 import type { EntryFilters, EntryListResponse, EntryStatus } from "../api/types.ts";
 import type { MinifluxEntry } from "../api/types.ts";
@@ -58,7 +59,10 @@ function parseArgs(
       } else {
         const name = a.slice(2);
         const next = argv[i + 1];
-        if (next !== undefined && !next.startsWith("--")) {
+        // Boolean output switches must not consume the next entry ID.
+        if (positionals[0] === "entry" && (name === "compact" || name === "plain-text")) {
+          flags[name] = "true";
+        } else if (next !== undefined && !next.startsWith("--")) {
           flags[name] = next;
           i++;
         } else {
@@ -152,7 +156,23 @@ async function run(makeClient: ClientFactory, argv: string[]): Promise<void> {
     }
 
     case "entry": {
-      printJson(await client.getEntry(parseId(requirePos(command, positionals, 0))));
+      requirePos(command, positionals, 0);
+      const ids = positionals.map(parseId); // Validate the whole batch before any requests.
+      const opts = entryOutputFlags(flags);
+      const load = async (id: number) => projectEntries(await client.getEntry(id), opts);
+      if (ids.length === 1) {
+        printJson(await load(ids[0]));
+        return;
+      }
+      const entries = await Readable.from(ids).map(async (id: number) => {
+        try {
+          return await load(id);
+        } catch (e) {
+          process.exitCode = 1;
+          return { id, error: e instanceof Error ? e.message : String(e) };
+        }
+      }, { concurrency: 6 }).toArray();
+      printJson(entries);
       return;
     }
 
@@ -366,15 +386,19 @@ function levenshtein(a: string, b: string): number {
   return dp[m][n];
 }
 
-/** Flags that shape entry-list output (--fields / --compact / --plain-text). */
-function entryOutputFlags(flags: Record<string, string>): {
-  fields?: Set<string>;
-  compact?: boolean;
-  plainText?: boolean;
-} {
+type EntryOutput = { fields?: Set<string>; compact?: boolean; plainText?: boolean };
+
+function entryOutputFlags(flags: Record<string, string>): EntryOutput {
   const fields = parseFieldsOption(flags.fields);
   const compact = flags.compact === "true";
   return { fields, compact, plainText: flags["plain-text"] === "true" };
+}
+
+function projectEntries(data: unknown, { fields, compact, plainText }: EntryOutput): unknown {
+  // Explicit fields replace the compact preset; never project an already trimmed entry.
+  if (compact && !fields) return compactEntries(data, { plainText });
+  if (fields || plainText) return selectEntryFields(data, fields, plainText);
+  return data;
 }
 
 /**
@@ -384,15 +408,10 @@ function entryOutputFlags(flags: Record<string, string>): {
 async function printEntryList(
   client: MinifluxClient,
   filters: EntryFilters,
-  opts: { all?: boolean; fields?: Set<string>; compact?: boolean; plainText?: boolean } = {},
+  opts: EntryOutput & { all?: boolean } = {},
 ): Promise<void> {
-  const { all = false, fields, compact, plainText } = opts;
-  const data = all ? await fetchAllEntries(client, filters) : await fetchOnePage(client, filters);
-  let out: unknown = sanitizeZeroDates(data);
-  // Explicit fields replace the compact preset; never project an already trimmed entry.
-  if (compact && !fields) out = compactEntries(out, { plainText });
-  else if (fields || plainText) out = selectEntryFields(out, fields, plainText);
-  printJson(out);
+  const data = opts.all ? await fetchAllEntries(client, filters) : await fetchOnePage(client, filters);
+  printJson(projectEntries(sanitizeZeroDates(data), opts));
 }
 
 /** Fetch a single page of entries (entries or feed-entries). */
@@ -525,7 +544,7 @@ Read commands:
   categories                           List all feed categories
   entries [filters]                    List/filter entries
   search <keyword> [filters]           Full-text search over entries
-  entry <id>                           Get a single entry by ID
+  entry <id...>                        Get entries by ID (multiple IDs: ordered array)
   feed-entries --feed-id <id> [filters]  Get entries for a specific feed
   export-opml                          Export all feeds as OPML XML
 
@@ -552,11 +571,11 @@ Entry filters (for entries / search / feed-entries):
   --before <ts> / --after <ts>   Unix ts, ISO date, "now", or relative like "7d"/"2h"
   --before-entry-id <id> / --after-entry-id <id>
   --starred <bool>  true/false
-
-Entry list output:
   --all            fetch and verify all pages (default --order id; --limit sets page size)
+
+Entry output (including entry by ID):
   --fields <csv>   select entry fields instead of the --compact preset
-  --compact        short summary (id/title/feed/published_at/status)
+  --compact        short summary (id/title/url/feed_id/feed/published_at/status/starred)
   --plain-text     strip HTML from content, with or without --compact
 
 Bulk mark:

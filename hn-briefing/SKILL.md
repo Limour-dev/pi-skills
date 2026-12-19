@@ -22,16 +22,19 @@ substance instead of just restating its title.
 ## Invocation
 
 唯一入口：`<skill-dir>/bin/hn-briefing`（bash wrapper，直接运行 `node cli.ts`，
-可在任何目录直接调用，无需构建）。
+可在任何目录直接调用，无需构建）。首次运行时，若命令不在 `PATH`，会尝试在已加入
+`PATH` 的 `~/.pi/agent/bin` 或 `~/.local/bin` 中创建软链，不覆盖已有命令。
 
 ```bash
 hn-briefing top 100                 # 前 100 条主打首页帖（HN 自身排序）
 hn-briefing top --by-score 100      # 同样 100 条，但按 points 降序
 hn-briefing item <id>               # 按 id 取单条帖子
-hn-briefing content <url>           # 抓取 URL 并提取可读正文（供摘要）
+hn-briefing content <url...>        # 并发抓取一个或多个 URL 的正文
 ```
 
-所有命令都向 stdout 打印 JSON。
+所有命令都向 stdout 打印 JSON。`content` 传单个 URL 返回对象；需要多篇正文时，
+用 `hn-briefing content "$url1" "$url2"` 一次抓取（最多 6 篇并发），按输入顺序返回数组。
+批量抓取失败的项为 `{ url, error }`，其他结果保留，退出码为 1。
 
 ## 工作流（生成简报）
 

@@ -39,12 +39,13 @@ function mapEntries(data: unknown, project: (entry: Entry) => Entry): unknown {
   if (data && typeof data === "object" && "entries" in data && Array.isArray(data.entries)) {
     return { ...data, entries: data.entries.map(project) };
   }
+  if (data && typeof data === "object" && "id" in data) return project(data as Entry);
   return data;
 }
 
 /** Compact is a preset; plain text adds the body to that preset. */
 export function compactEntries(data: unknown, opts: { plainText?: boolean } = {}): unknown {
-  const fields = new Set(["id", "title", "feed_id", "published_at", "status", "starred"]);
+  const fields = new Set(["id", "title", "url", "feed_id", "published_at", "status", "starred"]);
   if (opts.plainText) fields.add("content");
   return mapEntries(data, (entry) => {
     const out = pick(entry, fields, opts.plainText);

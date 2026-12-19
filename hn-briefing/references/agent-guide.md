@@ -48,6 +48,9 @@ Returns `{ url, title, text, truncated }` where `text` is cleaned plain text
 (scripts/styles/tags stripped, entities decoded, whitespace collapsed, capped at
 20k chars). Read it to write a substantive summary.
 
+For multiple articles, use `hn-briefing content "$url1" "$url2"` instead of a loop.
+The array follows input order; a failed fetch yields `{ url, error }` and exit code 1.
+
 **When extraction fails** (paywall, JS-rendered, bot-blocked sites like
 Bloomberg / Twitter / The Guardian / arstechnica): fall back to the title plus
 general knowledge and the comment count. Never fabricate article content. Optionally

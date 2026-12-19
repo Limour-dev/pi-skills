@@ -30,6 +30,7 @@ test("compactEntries keeps a short field set and flattens feed", () => {
       {
         id: 5,
         title: "Hello",
+        url: "https://example.com/5",
         feed_id: 7,
         published_at: "2026-08-08T00:00:00Z",
         status: "unread",
@@ -48,6 +49,7 @@ test("compactEntries keeps a short field set and flattens feed", () => {
     "starred",
     "status",
     "title",
+    "url",
   ]);
 });
 

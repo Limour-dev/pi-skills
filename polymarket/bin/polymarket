@@ -6,5 +6,29 @@
 #   polymarket book https://polymarket.com/market/xi-jinping-out-before-2027
 #   polymarket watch xi-jinping-out-before-2027 --duration 30
 set -euo pipefail
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Resolve PATH symlinks before looking for cli.ts.
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+DIR="$(dirname "$SELF")/.."
+NAME="$(basename "$SELF")"
+
+# Skills install independently. Only link into user bin directories already on PATH.
+maybe_link() {
+  command -v "$NAME" >/dev/null 2>&1 && return 0
+  local d
+  if [[ -n ${HOME:-} ]]; then
+    for d in "$HOME/.pi/agent/bin" "$HOME/.local/bin"; do
+      [[ ":$PATH:" == *":$d:"* ]] || continue
+      [[ ! -e "$d/$NAME" && ! -L "$d/$NAME" ]] || continue
+      mkdir -p "$d" 2>/dev/null || continue
+      if ln -s "$SELF" "$d/$NAME" 2>/dev/null; then
+        echo "$NAME: linked $d/$NAME -> $SELF" >&2
+        return 0
+      fi
+    done
+  fi
+  printf '%s: not on PATH — run: export PATH=%q:$PATH\n' "$NAME" "$(dirname "$SELF")" >&2
+}
+
+maybe_link
 exec node "$DIR/cli.ts" "$@"

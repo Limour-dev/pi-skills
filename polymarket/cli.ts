@@ -6,6 +6,7 @@
  * a Gamma id, a slug, a condition id, an outcome token id, or a pasted
  * polymarket.com URL.
  */
+import { Readable } from "node:stream";
 import { NotFoundError, ApiError } from "./src/http.ts";
 import {
   getComments,
@@ -152,14 +153,21 @@ function projectList(data: Record<string, unknown>, fields: string[]): Record<st
   return result;
 }
 
-function out(data: Record<string, unknown>, flags: Flags, project = pickFields): void {
+function projectOutput(data: Record<string, unknown>, flags: Flags, project = pickFields) {
   const explicit = str(flags, "fields");
   const selected = explicit
     ? explicit.split(",").map((s) => s.trim()).filter(Boolean)
     : bool(flags, "brief")
       ? (Array.isArray(data.leaderboard) ? ["rank", "proxyWallet", "vol", "pnl"] : BRIEF_FIELDS)
       : undefined;
-  const payload = selected ? project(data, selected) : data;
+  return selected ? project(data, selected) : data;
+}
+
+function out(data: Record<string, unknown>, flags: Flags, project = pickFields): void {
+  writeJson(projectOutput(data, flags, project), flags);
+}
+
+function writeJson(payload: unknown, flags: Flags): void {
   process.stdout.write(JSON.stringify(payload, null, bool(flags, "raw") ? 0 : 2) + "\n");
 }
 
@@ -171,7 +179,7 @@ Discovery (Gamma API)
   search <query>                     full-text search events/markets/profiles
   events [--limit N] [--tag <id|slug>] [--open|--closed|--all] [--order <field>]
          [--exclude-tag <slug>] [--min-liquidity <n>]
-  event <id|slug|url>                one event with its markets
+  event <id|slug|url>...             events with their markets
   markets [--limit N] [--tag <id|slug>] [--open|--closed|--all] [--order <field>]
          [--exclude-tag <slug>] [--min-liquidity <n>]
   market <id|slug|url>               one market with outcomes + token ids
@@ -179,9 +187,9 @@ Discovery (Gamma API)
   comments <id|slug|url> [--limit N]
 
 Pricing (CLOB API)
-  price <id|slug|url> [--outcome Yes|No|N]
+  price <id|slug|url>... [--outcome Yes|No|N]
   book <id|slug|url> [--depth N] [--outcome ...]
-  history <id|slug|url> [--interval 1d|1w|1m|max] [--bucket <seconds>] [--outcome ...]
+  history <id|slug|url>... [--interval 1d|1w|1m|max] [--bucket <seconds>] [--outcome ...]
   clock                              server time + local clock skew
 
 Activity (public Data API v2; one page, --limit 0..1000)
@@ -201,6 +209,7 @@ Utilities
   resolve <anything>                 show canonical ids/tokens without fetching data
   help
 
+Multiple refs for event, price or history return an ordered array (same flags for all).
 Global flags: --raw, --pretty, --fields <a,b,c> (keep only these top-level fields),
               --brief (preset small field set), --market <n>
 `;
@@ -346,10 +355,25 @@ function trimEvent(e: Event): Record<string, unknown> {
   };
 }
 
-async function cmdEvent(p: Parsed): Promise<void> {
-  const ref = firstRef(p, "polymarket event <id|slug|url>");
-  const event = await resolveEventWithFallback(ref);
-  out(event, p.flags);
+async function cmdRefs(
+  p: Parsed,
+  usage: string,
+  load: (ref: string) => Promise<Record<string, unknown>>,
+): Promise<void> {
+  const refs = p.positional;
+  if (!refs.length) throw new Error(`usage: polymarket ${usage}`);
+  if (refs.length === 1) return out(await load(refs[0]), p.flags);
+
+  // Each price lookup already fans out to multiple CLOB endpoints.
+  const results = await Readable.from(refs).map(async (ref: string) => {
+    try {
+      return projectOutput(await load(ref), p.flags);
+    } catch (e) {
+      process.exitCode = 1;
+      return { ref, error: e instanceof Error ? e.message : String(e) };
+    }
+  }, { concurrency: 4 }).toArray();
+  writeJson(results, p.flags);
 }
 
 /** Event ids are numeric Gamma ids; try event first, then market, then slug. */
@@ -387,24 +411,20 @@ async function cmdMarket(p: Parsed): Promise<void> {
   );
 }
 
-async function cmdPrice(p: Parsed): Promise<void> {
-  const ref = firstRef(p, "polymarket price <id|slug|url> [--outcome Yes|No|N]");
+async function priceForRef(ref: string, flags: Flags) {
   const t = await resolveToken(ref, {
-    outcome: str(p.flags, "outcome"),
-    market: str(p.flags, "market"),
+    outcome: str(flags, "outcome"),
+    market: str(flags, "market"),
   });
   const summary = await getPriceSummary(t.tokenId);
-  out(
-    {
-      question: t.market.question,
-      slug: t.market.slug,
-      marketId: t.market.id,
-      conditionId: t.market.conditionId,
-      outcome: t.outcome,
-      ...summary,
-    },
-    p.flags,
-  );
+  return {
+    question: t.market.question,
+    slug: t.market.slug,
+    marketId: t.market.id,
+    conditionId: t.market.conditionId,
+    outcome: t.outcome,
+    ...summary,
+  };
 }
 
 async function cmdBook(p: Parsed): Promise<void> {
@@ -439,32 +459,28 @@ async function cmdBook(p: Parsed): Promise<void> {
   );
 }
 
-async function cmdHistory(p: Parsed): Promise<void> {
-  const ref = firstRef(p, "polymarket history <id|slug|url> [--interval 1w]");
+async function historyForRef(ref: string, flags: Flags) {
   const t = await resolveToken(ref, {
-    outcome: str(p.flags, "outcome"),
-    market: str(p.flags, "market"),
+    outcome: str(flags, "outcome"),
+    market: str(flags, "market"),
   });
-  const interval = str(p.flags, "interval") ?? "1d";
-  const bucket = str(p.flags, "bucket");
+  const interval = str(flags, "interval") ?? "1d";
+  const bucket = str(flags, "bucket");
   const points = await getPriceHistory(t.tokenId, {
     interval,
     bucketSeconds: bucket ? Number(bucket) : undefined,
   });
-  out(
-    {
-      question: t.market.question,
-      slug: t.market.slug,
-      outcome: t.outcome,
-      tokenId: t.tokenId,
-      interval,
-      pointCount: points.length,
-      first: points[0] ?? null,
-      last: points[points.length - 1] ?? null,
-      points,
-    },
-    p.flags,
-  );
+  return {
+    question: t.market.question,
+    slug: t.market.slug,
+    outcome: t.outcome,
+    tokenId: t.tokenId,
+    interval,
+    pointCount: points.length,
+    first: points[0] ?? null,
+    last: points[points.length - 1] ?? null,
+    points,
+  };
 }
 
 // Reject missing/unsupported filters instead of accidentally issuing a broader query.
@@ -651,17 +667,17 @@ async function main(): Promise<void> {
     case "events":
       return cmdEvents(p);
     case "event":
-      return cmdEvent(p);
+      return cmdRefs(p, "event <id|slug|url>...", resolveEventWithFallback);
     case "markets":
       return cmdMarkets(p);
     case "market":
       return cmdMarket(p);
     case "price":
-      return cmdPrice(p);
+      return cmdRefs(p, "price <id|slug|url>... [--outcome Yes|No|N]", (ref) => priceForRef(ref, p.flags));
     case "book":
       return cmdBook(p);
     case "history":
-      return cmdHistory(p);
+      return cmdRefs(p, "history <id|slug|url>... [--interval 1w]", (ref) => historyForRef(ref, p.flags));
     case "clock":
       return cmdClock(p);
     case "trades":

@@ -20,9 +20,10 @@ cannot place orders.
 polymarket <command> [ref] [flags]
 ```
 
-If `polymarket` is not on `PATH`, use `<skill-dir>/bin/polymarket` or
-`node <skill-dir>/cli.ts`. Every identifier resolves automatically: a Gamma id,
-slug, condition id, outcome token id, or pasted polymarket.com URL.
+If `polymarket` is not on `PATH`, run `<skill-dir>/bin/polymarket` once. It tries to
+link itself into `~/.pi/agent/bin` or `~/.local/bin` if already on `PATH`. You can
+also run `node <skill-dir>/cli.ts`. Identifiers can be a Gamma id, slug, condition
+id, outcome token id, or pasted polymarket.com URL.
 
 ## Data model
 
@@ -51,15 +52,19 @@ Event                          e.g. "Who wins the 2028 nomination?"
 | Find by text | `search "<topic>" --limit 5` |
 | Hot events | `events --open --order volume24hr --limit 20` |
 | Hot markets | `markets --open --order volume24hr --limit 20` |
-| One event + its markets | `event <ref>` |
-| Live odds | `price <ref> [--outcome No]` |
+| Events and their markets | `event <ref...>` |
+| Live odds | `price <ref...> [--outcome No]` |
 | Order book | `book <ref> [--depth 10]` |
-| History | `history <ref> --interval 1w` |
+| History | `history <ref...> --interval 1w` |
 | Trades / holders | `trades [--market <ref>]` · `holders <ref>` |
 | Trader | `positions <addr>` · `closed-positions <addr>` · `activity <addr>` |
 | Leaderboard | `leaderboard --period week --order pnl` |
 | Topic tags | `tags --related <slug>` |
 | Live stream | `watch <ref> --duration 30 --changes-only` |
+
+For `event`, `price` and `history`, pass multiple refs in one call instead of a
+loop. One ref returns an object; several return an array in input order with the
+same flags applied to each. Failed lookups yield `{ ref, error }` and exit code 1.
 
 Both `search` and `events` support `--fields id,title,volume24hr,liquidity` or
 `--brief` to trim each result without dropping the list.
@@ -67,7 +72,7 @@ Both `search` and `events` support `--fields id,title,volume24hr,liquidity` or
 ## Workflows
 
 **Odds of X** — `search "<topic>"`; if the top hit is a multi-market event,
-`event <ref>` lists the real questions, then `price <ref>` each. Report
+`event <ref>` lists the real questions, then run `price <market-id-1> <market-id-2> ...`. Report
 `midpoint` (or the bid/ask pair) as a percentage plus `volume24hr` / `liquidity`.
 Show every candidate market rather than silently picking one.
 

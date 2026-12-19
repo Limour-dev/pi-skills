@@ -108,7 +108,8 @@ npx skills add Limour-dev/pi-skills --skill miniflux
 miniflux healthcheck
 miniflux feeds
 miniflux entries --status unread --limit 20
-miniflux entry <id>
+miniflux entry <id...>                    # one object or an ordered array
+miniflux entry 42 57 61 --fields id,url
 miniflux mark <id> --status read
 miniflux bookmark <id>
 miniflux discover https://example.com

@@ -15,8 +15,14 @@ polymarket <command> [args] [flags]
 If `polymarket` is not on `PATH`, use the absolute path, or fall back to
 `node <skill-dir>/cli.ts <command> [args]`.
 
-All commands print JSON to stdout. Errors go to stderr with a non-zero exit
-code. `--raw` prints compact JSON; `--pretty` is accepted for symmetry.
+Commands print JSON to stdout. `--raw` prints compact JSON; `--pretty` is accepted
+for symmetry. Single-command errors go to stderr with a non-zero exit code.
+
+`event`, `price` and `history` accept one or more refs. One ref returns an object;
+multiple refs run concurrently (up to four at once) and return an array in input
+order. Options apply to every ref, e.g. `polymarket price 123 456 --fields slug,midpoint`.
+Failed lookups keep their slot as `{ ref, error }` even with field selection;
+the CLI still prints the full array and exits 1.
 
 ## Global flags
 
@@ -72,7 +78,7 @@ Event          one question set, e.g. "Who wins the 2028 nomination?"
 ```bash
 polymarket search <query> [--limit N]        # events / tags / profiles
 polymarket events [flags]                    # listing (default: open)
-polymarket event <ref>                       # one event + all its markets
+polymarket event <ref...>                    # each event + all its markets
 polymarket markets [flags]                   # listing (default: open)
 polymarket market <ref>                      # full market metadata
 polymarket tags [--search <text>] [--related <slug>] [--limit N]
@@ -116,9 +122,9 @@ games and thin books.
 ## Pricing (CLOB API)
 
 ```bash
-polymarket price <ref> [--outcome Yes|No|N]
+polymarket price <ref...> [--outcome Yes|No|N]
 polymarket book <ref> [--depth N] [--outcome ...]
-polymarket history <ref> [--interval 1d|1w|1m|max] [--bucket <seconds>] [--outcome ...]
+polymarket history <ref...> [--interval 1d|1w|1m|max] [--bucket <seconds>] [--outcome ...]
 polymarket clock                              # server time + local clock skew
 ```
 

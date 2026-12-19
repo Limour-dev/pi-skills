@@ -21,6 +21,7 @@ before(async () => {
       content: "<p>Some <b>text</b></p>", feed: { id: 7, title: "News" },
     }] } },
     { method: "GET", path: "/v1/entries/5", json: { id: 5, title: "Hello" } },
+    { method: "GET", path: "/v1/entries/6", json: { id: 6, title: "World", url: "https://example.com/6", content: "<p>Body</p>" } },
     { method: "PUT", path: "/v1/entries", status: 204 },
     { method: "GET", path: "/v1/export/opml", text: "<opml>x</opml>" },
   ]);
@@ -85,6 +86,30 @@ test("feed-entries requires --feed-id", async () => {
   const { code, stderr } = await runCli(["feed-entries"]);
   assert.equal(code, 1);
   assert.match(stderr, /feed-id/i);
+});
+
+test("entry keeps the single object and projects multiple IDs in input order", async () => {
+  const single = await runCli(["entry", "5"]);
+  assert.equal(single.code, 0);
+  assert.deepEqual(JSON.parse(single.stdout), { id: 5, title: "Hello" });
+  const batch = await runCli(["entry", "6", "5", "6", "--fields", "id,url"]);
+  assert.equal(batch.code, 0);
+  assert.deepEqual(JSON.parse(batch.stdout), [
+    { id: 6, url: "https://example.com/6" }, { id: 5 }, { id: 6, url: "https://example.com/6" },
+  ]);
+});
+
+test("entry validates every ID up front and preserves successes on API failures", async () => {
+  const count = server.requests.length;
+  const bad = await runCli(["entry", "5", "abc"]);
+  assert.equal(bad.code, 1);
+  assert.equal(server.requests.length, count);
+  const batch = await runCli(["entry", "--compact", "999", "--plain-text", "6"]);
+  assert.equal(batch.code, 1);
+  const [error, entry] = JSON.parse(batch.stdout);
+  assert.equal(error.id, 999);
+  assert.match(error.error, /Miniflux API 404/);
+  assert.deepEqual(entry, { id: 6, title: "World", url: "https://example.com/6", content: "Body" });
 });
 
 test("invalid IDs fail with a clean error, not a stack trace", async () => {
@@ -153,6 +178,15 @@ test("entries --fields keeps only the requested fields", async () => {
   assert.equal(code, 0);
   const data = JSON.parse(stdout) as { entries: Array<Record<string, unknown>> };
   assert.deepEqual(Object.keys(data.entries[0]).sort(), ["id", "title"]);
+});
+
+test("--compact --plain-text retains the article URL alongside stripped content", async () => {
+  const { code, stdout } = await runCli(["entries", "--compact", "--plain-text"]);
+  assert.equal(code, 0);
+  const [entry] = JSON.parse(stdout).entries;
+  assert.equal(entry.url, "https://example.com/5");
+  assert.equal(entry.content, "Some text");
+  assert.ok(!("created_at" in entry));
 });
 
 test("plain text works alone and explicit fields override the compact preset", async () => {

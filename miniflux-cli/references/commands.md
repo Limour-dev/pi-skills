@@ -14,9 +14,16 @@ miniflux feed <id>                            # single feed
 miniflux feed-icon <id>                       # feed favicon
 miniflux discover <url>                       # discover feeds at a URL
 miniflux categories                           # list categories
-miniflux entry <id>                           # single entry
+miniflux entry <id...>                        # fetch one or more entries
 miniflux export-opml                          # all feeds as OPML XML
 ```
+
+`entry` accepts `--fields`, `--compact` and `--plain-text`. For example,
+`miniflux entry 42 57 61 --fields id,url` returns only IDs and source links.
+One ID returns an object. Multiple IDs are fetched concurrently (up to six at
+once) and returned as an array in input order. Invalid IDs stop the command
+before fetching. Failed requests in a batch produce `{ id, error }` in place
+of that entry and exit code 1 without dropping successful results.
 
 ## Entry listing (shared filters)
 
@@ -49,7 +56,7 @@ Output shaping (entry listings / search):
   performs the same checks before writing.
 - `--fields <csv>` — select fields from the original entries, overriding `--compact`
   (e.g. `id,title,url,created_at,content`)
-- `--compact` — short per-entry summary with a minimal feed; adds `content` with `--plain-text`
+- `--compact` — short per-entry summary with `url` and a minimal feed; adds `content` with `--plain-text`
 - `--plain-text` — strip HTML from `content` without dropping other selected fields.
   Works alone or with either output option.
 

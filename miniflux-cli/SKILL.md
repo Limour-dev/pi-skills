@@ -42,7 +42,7 @@ miniflux feeds                                    # list all feeds
 miniflux feed-entries --feed-id <id> --limit 20   # a feed's entries
 miniflux entries --status unread --limit 20       # unread entries
 miniflux search <keyword>                        # full-text search entries
-miniflux entry <id>                              # read a specific article
+miniflux entry <id...>                           # read articles by ID in one call
 miniflux categories                              # list categories
 miniflux mark <entry-id...> --status read        # mark read/unread/removed
 miniflux mark --all --status read                # bulk-mark all unread as read
@@ -63,7 +63,9 @@ miniflux export-opml                              # all feeds as OPML XML
 ### Triaging unread articles
 
 1. `miniflux entries --status unread --limit 20`
-2. Read the interesting ones with `miniflux entry <id>`
+2. Read selected articles together with `miniflux entry <id...> --compact --plain-text`.
+   One ID returns an object; multiple IDs return an array in input order. Failed
+   batch requests return `{ id, error }` in their slots and set exit code 1.
 3. Mark reviewed ones read: `miniflux mark <id> --status read`
 4. Bookmark important ones: `miniflux bookmark <id>`
 
@@ -87,14 +89,14 @@ the value is in reading the bodies and surfacing insights they'd miss from title
 1. **Clarify the deliverable** — if ambiguous, ask: title list, per-article bullet
    summary, or theme-based briefing? Default to a **briefing**, not a list.
 2. **Read bodies, not titles** — pull plain text with `--compact --plain-text` (keeps
-   `id/title/feed/published_at` + stripped `content`):
+   `id/title/url/feed/published_at` + stripped `content`):
 
    ```bash
    miniflux entries --status unread --limit 20 --compact --plain-text
    miniflux search <keyword> --compact --plain-text
    ```
 
-   `--plain-text` also works alone. For bodies with source links and ingestion times,
+   `--plain-text` also works alone. For additional fields such as ingestion times,
    select fields explicitly (this overrides the `--compact` preset):
    ```bash
    miniflux entries --all --plain-text --fields id,title,url,feed,published_at,created_at,status,content

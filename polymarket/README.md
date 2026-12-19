@@ -60,9 +60,9 @@ node cli.ts events --limit 5
 
 ### PATH setup
 
-The skill installer copies the CLI to `~/.agents/skills/polymarket` (pi symlinks
-it into `~/.pi/agent/skills/`) but does not put `polymarket` on PATH. Either use
-the full path, or symlink it:
+Run `~/.agents/skills/polymarket/bin/polymarket --help` once. If `polymarket`
+is not on PATH, the wrapper tries to link itself into `~/.pi/agent/bin` and then
+`~/.local/bin` (only directories already on PATH, no overwrites). Alternatively:
 
 ```bash
 ln -s ~/.pi/agent/skills/polymarket/bin/polymarket ~/.local/bin/polymarket
@@ -86,13 +86,13 @@ polymarket search "fed rate cut" --limit 5
 polymarket events --open --order volume24hr --limit 20
 polymarket events --tag politics --order volume24hr \
   --exclude-tag sports --min-liquidity 100000 --fields id,title,volume24hr,liquidity
-polymarket event <ref>
+polymarket event <ref...>
 polymarket markets --limit 20 --open --order volume24hr
 polymarket market <ref>
 
-polymarket price <ref> [--outcome No]
+polymarket price <ref...> [--outcome No]
 polymarket book <ref> [--depth 10]
-polymarket history <ref> --interval 1w [--bucket 3600]
+polymarket history <ref...> --interval 1w [--bucket 3600]
 polymarket clock
 
 polymarket trades [--market <ref>] [--user <addr>] [--side BUY|SELL] [--taker-only] [--limit 50]
