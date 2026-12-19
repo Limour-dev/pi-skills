@@ -10,7 +10,7 @@ key, no wallet, no SDK, no `npm install`, no build step — just Node.
 ## Features
 
 - **One entry point for three APIs**: Gamma (discovery/metadata), CLOB (prices
-  and order books), Data (trades, positions, holders, leaderboards).
+  and order books), Data v2 (history, trades, positions, holders, leaderboards).
 - **Universal identifier resolution.** Every command accepts a Gamma id, a slug,
   a `conditionId`, an outcome token id, or a pasted `polymarket.com` URL and
   figures out the rest.
@@ -95,9 +95,9 @@ polymarket book <ref> [--depth 10]
 polymarket history <ref> --interval 1w [--bucket 3600]
 polymarket clock
 
-polymarket trades [--market <ref>] [--user <addr>] [--limit 50]
+polymarket trades [--market <ref>] [--user <addr>] [--side BUY|SELL] [--taker-only] [--limit 50]
 polymarket holders <ref> [--limit 20]
-polymarket positions <address> [--limit 50]
+polymarket positions <address> [--market <ref>] [--sort CURRENT_VALUE] [--limit 50]
 polymarket closed-positions <address>
 polymarket activity <address> [--type TRADE]
 polymarket leaderboard [--period month] [--order pnl|vol]
@@ -115,11 +115,12 @@ Run `polymarket help` for the full list.
 
 ```bash
 npm run typecheck   # tsc --noEmit (devDependency only; not needed at runtime)
+npm test            # offline node:test suite with mocked fetch
 npm run smoke       # hits the live public APIs, read-only
 ```
 
 `scripts/smoke-test.sh` exercises every command against the real endpoints and
-fails if any returns non-JSON or a non-zero exit code.
+checks response content as well as JSON and exit status.
 
 ## API quirks handled here
 
@@ -131,7 +132,11 @@ for the agent-facing summary. Highlights:
   **JSON-encoded strings**, not arrays. Use the normalized `outcomeTokens[]`,
   which has the same shape on `market`, `event.markets[]`, and listings.
 - CLOB returns **prices as strings**.
-- `/holders` wants a `conditionId`, not a token id.
+- Data API v2 uses `condition` for market filters, not a Gamma id or token id.
+  The CLI keeps camelCase output and reads one page (`--limit` 0–1000, per
+  outcome for net holders). `closed-positions` uses `status=CLOSED` on the same
+  route as open positions. `cashPnl` is unrealised, not total PnL; board `vol`
+  is shares. See [usage](./references/usage.md) for sort aliases and limitations.
 - `comments` only accepts `parent_entity_type=Event` despite the docs listing
   `market`.
 - `/tags` caps at 100 results and ignores `search`; listing endpoints require a

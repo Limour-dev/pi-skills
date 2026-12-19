@@ -38,9 +38,9 @@ async function request(url: string, init: RequestInit, timeoutMs: number): Promi
       // Report only the path so messages stay readable.
       if (res.status === 404) {
         const { pathname, search } = new URL(url);
-        throw new NotFoundError(pathname + search);
+        throw new NotFoundError(`${pathname}${search} (HTTP 404)${text ? ` — ${text.slice(0, 300)}` : ""}`);
       }
-      throw new ApiError(url, res.status, text);
+      throw new ApiError(url, res.status, text || res.statusText);
     }
     try {
       return JSON.parse(text);
@@ -53,7 +53,12 @@ async function request(url: string, init: RequestInit, timeoutMs: number): Promi
 }
 
 export function getJson<T = unknown>(url: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
-  return request(url, { method: "GET", headers: { accept: "application/json" } }, timeoutMs) as Promise<T>;
+  const headers: Record<string, string> = { accept: "application/json" };
+  // Identify this client to Data API rather than the shared Node fetch default.
+  if (url.startsWith(`${DATA}/`)) {
+    headers["user-agent"] = "pi-skills-polymarket/1.0 (+https://github.com/Limour-dev/pi-skills)";
+  }
+  return request(url, { method: "GET", headers }, timeoutMs) as Promise<T>;
 }
 
 export function postJson<T = unknown>(

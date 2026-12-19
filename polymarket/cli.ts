@@ -157,7 +157,7 @@ function out(data: Record<string, unknown>, flags: Flags, project = pickFields):
   const selected = explicit
     ? explicit.split(",").map((s) => s.trim()).filter(Boolean)
     : bool(flags, "brief")
-      ? BRIEF_FIELDS
+      ? (Array.isArray(data.leaderboard) ? ["rank", "proxyWallet", "vol", "pnl"] : BRIEF_FIELDS)
       : undefined;
   const payload = selected ? project(data, selected) : data;
   process.stdout.write(JSON.stringify(payload, null, bool(flags, "raw") ? 0 : 2) + "\n");
@@ -184,13 +184,14 @@ Pricing (CLOB API)
   history <id|slug|url> [--interval 1d|1w|1m|max] [--bucket <seconds>] [--outcome ...]
   clock                              server time + local clock skew
 
-Activity (Data API)
-  trades [--market <id|slug|url>] [--user <addr>] [--limit N] [--side BUY|SELL]
-  holders <id|slug|url> [--limit N]
-  positions <address> [--limit N] [--sort <field>]
+Activity (public Data API v2; one page, --limit 0..1000)
+  trades [--market <ref>] [--user <addr>] [--limit N] [--side BUY|SELL] [--taker-only]
+  holders <ref> [--limit N]          net holders per outcome token
+  positions <address> [--limit N] [--market <ref>] [--sort <field>]
+    CURRENT_VALUE, PRICE, AVG_PRICE, TOKENS, UNREALIZED_PNL, REALIZED_PNL, TOTAL_PNL, TIMESTAMP
   closed-positions <address> [--limit N]
-  activity <address> [--limit N] [--type <type>]
-  leaderboard [--period day|week|month|all] [--limit N] [--order pnl|vol]
+  activity <address> [--limit N] [--type TRADE,REDEEM,...]
+  leaderboard [--period day|week|month|all] [--limit N] [--order pnl|vol] [--category <name>]
 
 Real time
   watch <id|slug|url>... [--duration <seconds>] [--frames N]
@@ -466,18 +467,36 @@ async function cmdHistory(p: Parsed): Promise<void> {
   );
 }
 
-async function cmdTrades(p: Parsed): Promise<void> {
-  const marketRef = str(p.flags, "market");
-  let conditionId: string | undefined;
-  if (marketRef) {
-    const { market } = await resolveMarket(marketRef);
-    conditionId = market.conditionId;
+// Reject missing/unsupported filters instead of accidentally issuing a broader query.
+function dataLimit(p: Parsed, fallback: number, filters: string[]): number {
+  for (const [key, value] of p.flags) {
+    if (!["limit", "fields", "brief", "raw", "pretty", ...filters].includes(key)) {
+      throw new Error(`Unsupported flag --${key} for this command`);
+    }
+    if (BOOLEAN_FLAGS.has(key)) {
+      if (value !== true && value !== "true" && value !== "false") throw new Error(`Invalid --${key} boolean`);
+    } else if (typeof value !== "string" || !value.trim()) {
+      throw new Error(`Expected a value for --${key}`);
+    }
   }
+  return Number(str(p.flags, "limit") ?? fallback);
+}
+
+async function conditionFilter(p: Parsed): Promise<string | undefined> {
+  const ref = str(p.flags, "market");
+  if (!ref) return undefined;
+  const { market } = await resolveMarket(ref);
+  if (!market.conditionId) throw new Error(`market ${market.id} has no conditionId`);
+  return market.conditionId;
+}
+
+async function cmdTrades(p: Parsed): Promise<void> {
+  const limit = dataLimit(p, 20, ["market", "user", "side", "taker-only"]);
   const trades = await getTrades({
-    limit: num(p.flags, "limit", 20),
-    market: conditionId,
+    limit,
+    market: await conditionFilter(p),
     user: str(p.flags, "user"),
-    side: str(p.flags, "side") as PriceSide | undefined,
+    side: str(p.flags, "side")?.toUpperCase() as PriceSide | undefined,
     takerOnly: bool(p.flags, "taker-only"),
   });
   out({ count: trades.length, trades }, p.flags, projectList);
@@ -485,31 +504,32 @@ async function cmdTrades(p: Parsed): Promise<void> {
 
 async function cmdHolders(p: Parsed): Promise<void> {
   const ref = firstRef(p, "polymarket holders <id|slug|url>");
+  const limit = dataLimit(p, 20, ["market"]);
   const { market } = await resolveMarket(ref, { market: str(p.flags, "market") });
   if (!market.conditionId) throw new Error(`market ${market.id} has no conditionId`);
-  const groups = await getHolders({ market: market.conditionId, limit: num(p.flags, "limit", 20) });
+  const groups = await getHolders({ market: market.conditionId, limit });
   out({ question: market.question, slug: market.slug, conditionId: market.conditionId, groups }, p.flags);
 }
 
 async function cmdPositions(p: Parsed, closed = false): Promise<void> {
   const user = firstRef(p, `polymarket ${closed ? "closed-positions" : "positions"} <address>`);
-  const limit = num(p.flags, "limit", 50);
+  const limit = dataLimit(p, 50, closed ? [] : ["sort", "market"]);
   const rows = closed
     ? await getClosedPositions({ user, limit })
-    : await getPositions({ user, limit, sortBy: str(p.flags, "sort") });
+    : await getPositions({ user, limit, market: await conditionFilter(p), sortBy: str(p.flags, "sort") });
   out({ user, count: rows.length, positions: rows }, p.flags, projectList);
 }
 
 async function cmdActivity(p: Parsed): Promise<void> {
   const user = firstRef(p, "polymarket activity <address>");
-  const rows = await getActivity({ user, limit: num(p.flags, "limit", 50), type: str(p.flags, "type") });
+  const rows = await getActivity({ user, limit: dataLimit(p, 50, ["type"]), type: str(p.flags, "type") });
   out({ user, count: rows.length, activity: rows }, p.flags, projectList);
 }
 
 async function cmdLeaderboard(p: Parsed): Promise<void> {
   const rows = await getLeaderboard({
     period: (str(p.flags, "period") as "day" | "week" | "month" | "all" | undefined) ?? "all",
-    limit: num(p.flags, "limit", 20),
+    limit: dataLimit(p, 20, ["period", "order", "category"]),
     orderBy: (str(p.flags, "order") as "pnl" | "vol" | undefined) ?? "pnl",
     category: str(p.flags, "category"),
   });

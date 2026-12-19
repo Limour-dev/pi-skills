@@ -40,7 +40,9 @@ Event                          e.g. "Who wins the 2028 nomination?"
   `market`, on `event.markets[]`, and in `markets`/`events` list output. The raw
   `outcomes` / `outcomePrices` / `clobTokenIds` fields are JSON-encoded strings;
   ignore them.
-- `holders` and `trades` are per market and keyed by `conditionId`.
+- `holders` and `trades --market` use a market's `conditionId`. Data API v2
+  returns one page (`--limit` 0–1000), per outcome token for holders (net shares).
+  For trade volume, use `--taker-only` to avoid counting both sides.
 
 ## Command map
 
@@ -75,9 +77,12 @@ markets with `--min-liquidity <n>`. Browse a topic with
 `events --tag politics --order volume24hr`. Then `event <slug>`, `holders <ref>`,
 `trades --market <ref>`.
 
-**Assess a trader** — `positions <addr>` (open, unrealised) +
-`closed-positions <addr>` (realised) + `activity <addr>`. Never sum `cashPnl` and
-call it lifetime PnL; it excludes realised results and fees.
+**Assess a trader** — `positions <addr>` (includes unredeemed tokens) +
+`closed-positions <addr>` + `activity <addr>`. `cashPnl` is unrealised;
+`realizedPnl` and `totalPnl` are per position, not lifetime portfolio results.
+`percentPnl` is already a percentage. Never treat unavailable values as zero.
+Leaderboard `vol` is shares; `pnl` is realised for `all`, marked change net of
+flows for shorter windows.
 
 **Watch** — `watch <ref> --duration 60 --changes-only`. Output is NDJSON; the
 first frame is always the full book snapshot.

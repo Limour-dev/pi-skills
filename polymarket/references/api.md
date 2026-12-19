@@ -136,29 +136,69 @@ Important details:
 
 ---
 
-## Data API
+## Data API v2
 
-| Endpoint | Key params | Returns |
+[Overview](https://docs.polymarket.com/api-reference/data-api/overview) ·
+[Migration guide](https://docs.polymarket.com/migrate/data-api-v1-to-v2) ·
+[OpenAPI](https://data-api.polymarket.com/v2/openapi.json)
+
+Public GETs, no API key. Data API v1 is retired (HTTP 410). All reads below
+return `data` arrays of snake_case objects. Example from the weekly volume board
+(one row, profile metadata and pagination omitted):
+
+```json
+{"data":[{"rank":1,"user_id":"0x821dab0565ebf5b327f51db06223fdcfe01acf16","user_name":"Flaznorp","volume":80820242.1362027,"pnl":301856.5521630436}]}
+```
+
+| GET path | Query used by the CLI | Row shape / interpretation |
 | --- | --- | --- |
-| `GET /trades` | `market` (conditionId), `user`, `limit`, `side`, `takerOnly` | trade array |
-| `GET /positions` | `user`, `limit`, `market`, `sortBy`, `redeemable` | position array |
-| `GET /closed-positions` | `user`, `limit` | realised-PnL array |
-| `GET /holders` | `market` (**conditionId**), `limit` | `[{token, holders[]}]` |
-| `GET /activity` | `user`, `limit`, `type` | activity array |
-| `GET /v1/leaderboard` | `timePeriod` (`day`/`week`/`month`/`all`), `limit`, `orderBy` (`pnl`/`vol`), `category` | rank array |
-| `GET /v2/prices-history` | `token_id`, `interval`, `bucket_seconds`, `start`, `end`, `as_of` | `{data:[{timestamp, price, resolution_seconds}]}` |
+| `/v2/trades` | optional `condition`, `user`, `side=BUY\|SELL`, `taker_only` | `proxy_wallet`, `token_id`, `condition_id`, `side`, `size`, `price`, `timestamp`, `transaction_hash`, market/profile fields |
+| `/v2/holders` | required `condition` | `{token_id, holders:[{proxy_wallet, amount, outcome_index, …}]}`; **net** shares per token by default |
+| `/v2/positions` | `user`, `status=OPEN`, optional `condition`, `sort_by` | `current_size`, `current_price`, `avg_price`, `current_value`, costs, PnL, metadata |
+| `/v2/positions` | `user`, `status=CLOSED` | same shape; replaces the separate closed book, ordered by `REALIZED_PNL` |
+| `/v2/activity` | required `user`, optional `type` CSV, `exclude_deposits_withdrawals` | feed fields plus `type` and `usdc_size`; non-market rows may have empty token/condition/side and price 0 |
+| `/v2/leaderboard` | `time_period=day\|week\|month\|all`, `sort_by=PNL\|VOLUME`, optional `category` | `rank`, `user_id`, `user_name`, `volume`, `pnl`; ties share rank |
+| `/v2/prices-history` | `token_id`, `interval`, `bucket_seconds`, `start`, `end`, `as_of` | `timestamp`, `price`, `resolution_seconds` (0 = exact tick) |
 
-Notes:
+### Pagination and identifiers
 
-- `user` is the **proxy wallet** address (the one on a Polymarket profile), not
-  the EOA that signed the order.
-- `/holders` takes a **conditionId**, not a token id — a common mistake.
-- `/v2/prices-history` is the modern history endpoint: it states the bucket size
-  per point in `resolution_seconds` instead of making you infer it from
-  `fidelity`.
-- Trader PnL fields: `cashPnl` / `percentPnl` (open, unrealised) on positions;
-  `realizedPnl` on closed positions. Neither includes an authoritative
-  lifetime total.
+- The first six reads accept `limit=0..1000` (tested: 0 returns `data: []`,
+  1001 returns 400). For holders this is **per token**. History has its own
+  limit (up to 10000). The CLI requests **one page**; see [usage](./usage.md).
+- For direct API access, pass `pagination.next_cursor` as `cursor` until null,
+  even after a short page. Keep the same filters and anchors. The cursor binds
+  page size; `pagination.offset` is informational, not a query parameter.
+  Merge holder pages by `token_id`, not array index.
+- Use `condition` (on-chain `0x` + 64 hex digits), not `market` or `market_id`
+  (400). A Gamma market id identifies metadata; `event_id` filters whole events
+  on feeds and user positions, not one outcome. `token_id` identifies an outcome;
+  keep it as a decimal **string**. The CLI resolves market refs via Gamma.
+- `user` is the profile wallet (`0x` + 40 hex digits), not the signing EOA.
+  Trades, activity and closed positions can include linked wallets when queried
+  with the active wallet; use each row's `proxy_wallet` for attribution.
+- Positions require `user` or `condition`. `OPEN` includes `REDEEMABLE` rows
+  (including losers); `REDEEMABLE_LOST` and `MERGEABLE` are narrower views.
+  `CLOSED` can have dust: a live closed row still held 0.0054 shares.
+- `type` accepts `TRADE`, `SPLIT`, `MERGE`, `REDEEM`, `CONVERSION`, `MIGRATION`,
+  `REWARD`, `YIELD`, `MAKER_REBATE`, `TAKER_REBATE`, `REFERRAL_REWARD`, `DEPOSIT`,
+  `WITHDRAWAL`, `DIRECTIONAL_SPLIT`, `DIRECTIONAL_MERGE`, `THRESHOLD_COMPOSE`,
+  `THRESHOLD_DECOMPOSE`, `TIP`. Transfers require `exclude_deposits_withdrawals=false`;
+  `TIP` is opt-in. Unknown types return 400.
+
+### Units and normalization
+
+- Unix **seconds**. Numeric values are not scaled integers: live fills include
+  6-decimal sizes and 10-decimal prices. Keep the supplied precision (JS numbers,
+  no fixed rounding). Prices are USDC per share. `outcome_index: 999` means unknown.
+- CLI aliases: `token_id` → `asset` (`token` in groups), `current_size` → `size`,
+  `total_size` → `totalBought`, `current_price` → `curPrice`, `entry_cost_usdc` →
+  `initialValue` (fee-exclusive). `current_value` is the mark, **not** a gain.
+  `cashPnl` = `unrealized_pnl`; `total_pnl` combines that and `realized_pnl`.
+  `percent_pnl` is already a percentage. Do not deduct entry fees again.
+- Board `user_id` → `proxyWallet`, `volume` → `vol` (both sides, shares, **not** USDC).
+  Despite the generic OpenAPI summary calling the board realised, the field
+  contract distinguishes `all` (realised) from day/week/month (marked equity
+  change net of flows). `pnl` is in USDC.
 
 ---
 
@@ -215,7 +255,7 @@ Other public channels (not used by this skill):
 
 ## Rate limits (Cloudflare, IP-based)
 
-Exceeding a limit **throttles/delays** rather than erroring. Sliding windows.
+Sliding windows. Data API v2 can also return HTTP 429, sometimes without a body or `Retry-After`.
 
 | API | Endpoint | Limit |
 | --- | --- | --- |
@@ -227,10 +267,11 @@ Exceeding a limit **throttles/delays** rather than erroring. Sliding windows.
 | Gamma | `/comments` | 200 req / 10 s |
 | Gamma | `/tags` | 200 req / 10 s |
 | Gamma | `/public-search` | 350 req / 10 s |
-| Data v1 | general | 1,000 req / 10 s |
-| Data v1 | `/trades` | 200 req / 10 s |
-| Data v1 | `/positions` | 150 req / 10 s |
-| Data v1 | `/closed-positions` | 150 req / 10 s |
+| Data v2 | general | 800 req / 10 s |
+| Data v2 | `/v2/trades` | 300 req / 10 s |
+| Data v2 | `/v2/positions` | 200 req / 10 s |
+| Data v2 | `/v2/activity` | 200 req / 10 s |
+| Data v2 | `/v2/prices-history` | 200 req / 10 s |
 
 ---
 
@@ -241,7 +282,7 @@ From Gamma `markets`:
 | Field | Notes |
 | --- | --- |
 | `id` | Gamma market id (small integer, string) |
-| `conditionId` | `0x…` — used by `/holders` and `/trades` |
+| `conditionId` | `0x…` — `condition` on `/v2/holders` and `/v2/trades` |
 | `slug` | URL slug |
 | `question` | the human-readable question |
 | `outcomes` | JSON-encoded string: `"[\"Yes\",\"No\"]"` |

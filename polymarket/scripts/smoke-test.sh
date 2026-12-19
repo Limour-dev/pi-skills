@@ -23,9 +23,67 @@ run() {
     return
   fi
   if ! printf '%s' "$out" | python3 -c '
-import sys, json
+import sys, json, math, re
 data = json.load(sys.stdin)
 command, *args = sys.argv[1:]
+def flag(key, default=None):
+    return args[args.index(key) + 1] if key in args else default
+
+def wallet(value):
+    return re.fullmatch(r"0x[0-9a-fA-F]{40}", value)
+
+def number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+if command in ("trades", "positions", "closed-positions", "activity", "leaderboard"):
+    rows = data["positions" if command == "closed-positions" else command]
+    assert isinstance(rows, list) and data["count"] == len(rows) == int(flag("--limit"))
+    for row in rows:
+        assert wallet(row["proxyWallet"])
+        if command in ("positions", "closed-positions", "activity"):
+            assert data["user"] == args[0] == row["proxyWallet"]
+        if command in ("trades", "activity"):
+            assert type(row["timestamp"]) is int and 1_500_000_000 < row["timestamp"] < 10_000_000_000
+            assert number(row["size"]) and number(row["price"])
+        if command == "trades":
+            assert row["asset"].isdigit() and re.fullmatch(r"0x[0-9a-fA-F]{64}", row["conditionId"])
+            assert 0 <= row["price"] <= 1 and row["size"] > 0 and row["side"] in ("BUY", "SELL")
+            if "--market" in args: assert row["slug"] == flag("--market")
+            if "--user" in args: assert row["proxyWallet"] == flag("--user")
+            if "--side" in args: assert row["side"] == flag("--side")
+        if command == "activity":
+            assert row["type"] and number(row["usdcSize"])
+            if "--type" in args: assert row["type"] == flag("--type")
+        if command in ("positions", "closed-positions"):
+            for field in ("size", "avgPrice", "curPrice", "currentValue", "initialValue", "cashPnl",
+                          "percentPnl", "realizedPnl", "unrealizedPnl", "totalPnl"):
+                assert number(row[field]), field
+            assert 0 <= row["curPrice"] <= 1 and row["currentValue"] >= 0
+            assert row["cashPnl"] == row["unrealizedPnl"]
+            assert math.isclose(row["totalPnl"], row["realizedPnl"] + row["cashPnl"], abs_tol=0.001)
+            if command == "positions":
+                assert row["status"] in ("OPEN", "REDEEMABLE") and row["size"] > 0
+                assert math.isclose(row["cashPnl"], row["currentValue"] - row["initialValue"], abs_tol=0.001)
+            else:
+                assert row["status"] == "CLOSED" and row["timestamp"] == row["lastEventAt"] > 0
+        if command == "leaderboard":
+            assert type(row["rank"]) is int and row["rank"] > 0
+            assert number(row["pnl"]) and number(row["vol"]) and row["vol"] >= 0
+    if command == "leaderboard":
+        order = flag("--order", "pnl")
+        assert rows[0]["rank"] == 1
+        assert all(a["rank"] <= b["rank"] and a[order] >= b[order] for a, b in zip(rows, rows[1:]))
+if command == "holders":
+    assert data["slug"] == args[0] and len(data["groups"]) == 2
+    assert len({g["token"] for g in data["groups"]}) == 2
+    for group in data["groups"]:
+        assert group["token"].isdigit() and len(group["holders"]) == int(flag("--limit"))
+        for holder in group["holders"]:
+            assert wallet(holder["proxyWallet"]) and holder["outcomeIndex"] in (0, 1)
+            assert number(holder["amount"]) and holder["amount"] > 0
+if command == "history":
+    assert data["pointCount"] == len(data["points"]) > 0
+    assert all(number(p["price"]) and 0 <= p["price"] <= 1 for p in data["points"])
 if command in ("search", "events") and ("--fields" in args or "--brief" in args):
     events = data["events"]
     assert isinstance(events, list) and len(events) == 2
@@ -92,10 +150,12 @@ run "clock"                   clock
 echo "== activity =="
 run "trades"                  trades --limit 2
 run "trades --market"         trades --market "$MARKET_SLUG" --limit 2
+run "trades --user --side"    trades --user "$WALLET" --side BUY --taker-only --limit 2
 run "holders"                 holders "$MARKET_SLUG" --limit 1
 run "positions"               positions "$WALLET" --limit 2
 run "closed-positions"        closed-positions "$WALLET" --limit 2
 run "activity"                activity "$WALLET" --limit 2
+run "activity --type"         activity "$WALLET" --type TRADE --limit 2
 run "leaderboard"             leaderboard --limit 2
 run "leaderboard --period"    leaderboard --period week --order vol --limit 2
 

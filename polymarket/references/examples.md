@@ -129,8 +129,8 @@ polymarket history xi-jinping-out-before-2027 --interval 1w --bucket 21600
 }
 ```
 
-`resolutionSeconds: 0` on the final bucket means it is a partial (in-progress)
-bucket — do not treat it as a full interval when annualising or computing
+`resolutionSeconds: 0` on the final point means it is an exact tick, not an
+aggregate — do not treat it as a full interval when annualising or computing
 volatility. Formatted: 3.75% a week ago → 2.55% now.
 
 ---
@@ -144,64 +144,99 @@ polymarket holders xi-jinping-out-before-2027 --limit 1
 ```json
 {
   "question": "Xi Jinping out before 2027?",
+  "slug": "xi-jinping-out-before-2027",
   "conditionId": "0xa467b14d51f01b957109d9cbb1d6c124fab2a089d52ed8f471d23c2812e743b7",
   "groups": [
     {
       "token": "32338220190071351435772801779725302244575775216413325951443816017994629993401",
       "holders": [
-        { "proxyWallet": "0x2c649b504168c5414277f23135fb9ce36df72099", "name": "rollsrolls", "pseudonym": "Common-Airbus", "amount": 685996.503776, "outcomeIndex": 0 }
+        { "proxyWallet": "0x6806d2ab8efb9c41baa28c72e44fdfc4b3293a05", "name": "Aurelian9", "pseudonym": "Icky-Puma", "amount": 728857.196092, "outcomeIndex": 0 }
+      ]
+    },
+    {
+      "token": "25659310674993675562345759665114759892400026242514633218387667107987341231962",
+      "holders": [
+        { "proxyWallet": "0xed107a85a4585a381e48c7f7ca4144909e7dd2e5", "name": "elmcap2", "pseudonym": "Flashy-Label", "amount": 553483.895905, "outcomeIndex": 1 }
       ]
     }
   ]
 }
 ```
 
-`outcomeIndex: 0` is Yes, `1` is No. A single holder with 686k shares against
-20M shares of resting bids at 0.001 says the book, not the holders, is where the
-liquidity is.
+Here `outcomeIndex: 0` is Yes, `1` is No. `--limit 1` means **one per token**.
+The v2 default is net shares, not gross inventory across both sides.
 
 ---
 
 ## 6. Assess a trader
 
 ```bash
-polymarket resolve 0x2c649b504168c5414277f23135fb9ce36df72099
-polymarket positions 0x2c649b504168c5414277f23135fb9ce36df72099 --limit 2
-polymarket closed-positions 0x2c649b504168c5414277f23135fb9ce36df72099 --limit 2
+wallet=0x2c649b504168c5414277f23135fb9ce36df72099
+polymarket positions "$wallet" --limit 1 \
+  --fields title,outcome,size,avgPrice,curPrice,currentValue,cashPnl,percentPnl,realizedPnl,totalPnl
 ```
 
 ```json
-// positions (open, unrealised)
-{ "title": "Xi Jinping out before 2027?", "outcome": "Yes", "size": 685996.5037,
-  "avgPrice": 0.0795, "curPrice": 0.0255, "cashPnl": -37051.0678, "percentPnl": -67.9287 }
-
-// closed-positions (realised)
-{ "title": "Will Donald Trump win the popular vote...", "avgPrice": 0.3695, "realizedPnl": 8303171.2313 }
+{
+  "count": 1,
+  "positions": [{
+    "title": "Xi Jinping out before 2027?", "outcome": "Yes", "size": 685996.5037,
+    "avgPrice": 0.0795, "curPrice": 0.0025, "currentValue": 1714.9912,
+    "cashPnl": -52828.9874, "percentPnl": -96.8557,
+    "realizedPnl": -14827.1223, "totalPnl": -67656.1097
+  }]
+}
 ```
 
-Report unrealised and realised **separately**. `cashPnl` on an open position is
-mark-to-market and moves with the price; `realizedPnl` is locked in. Neither is a
-lifetime PnL, and neither nets out fees.
+This **open** position already has realised losses. `cashPnl` is just the
+unrealised loss; `totalPnl` includes both. `percentPnl` means −96.8557%, not a
+fraction. None of these is lifetime wallet PnL.
+
+```bash
+polymarket closed-positions "$wallet" --limit 1 --fields title,realizedPnl,status,timestamp
+```
+
+```json
+{"count":1,"positions":[{"title":"Will Japan vs. Sweden end in a draw?","realizedPnl":2549.8321,"status":"CLOSED","timestamp":1782463762}]}
+```
+
+Closed positions use the same v2 route with `status=CLOSED`. The timestamp is
+the last economic event in Unix seconds. To see individual actions:
+
+```bash
+polymarket activity "$wallet" --type TRADE --limit 1 --fields type,side,size,price,usdcSize,timestamp
+```
+
+```json
+{"count":1,"activity":[{"type":"TRADE","side":"BUY","size":3365.065935,"price":0.0907292772,"usdcSize":316.41437,"timestamp":1789795029}]}
+```
 
 ---
 
 ## 7. What is the crowd trading right now
 
 ```bash
-polymarket trades --limit 3
+polymarket trades --market xi-jinping-out-before-2027 --taker-only --limit 2 \
+  --fields side,outcome,size,price,timestamp
 ```
 
 ```json
-[
-  { "side": "SELL", "outcome": "Yes", "size": 117.83, "price": 0.330124756,
-    "title": "Croatia vs. England: Both Teams to Score" },
-  { "side": "SELL", "outcome": "No", "size": 22.84, "price": 0.7,
-    "title": "Croatia vs. England: Both Teams to Score" }
-]
+{"count":2,"trades":[
+  {"side":"SELL","outcome":"No","size":0.91,"price":0.997,"timestamp":1797704133},
+  {"side":"SELL","outcome":"No","size":187,"price":0.997,"timestamp":1797704128}
+]}
 ```
 
-Scope it to one market with `--market <ref>` (the CLI converts the reference
-into the `conditionId` the endpoint needs).
+Omit `--market` for the global feed. `--taker-only` avoids counting both sides.
+Compare with the weekly **share** volume board:
+
+```bash
+polymarket leaderboard --period week --order vol --limit 1
+```
+
+```json
+{"count":1,"leaderboard":[{"rank":1,"proxyWallet":"0x821dab0565ebf5b327f51db06223fdcfe01acf16","userName":"Flaznorp","vol":80820242.1362027,"pnl":301856.5521630436}]}
+```
 
 ---
 
@@ -281,7 +316,7 @@ polymarket resolve 559651
 ```
 
 Use it whenever you need a `tokenId` (to hand to a raw CLOB call) or a
-`conditionId` (for `/holders` and `/trades`).
+`conditionId` (for `/v2/holders` and `/v2/trades` via `condition`).
 
 ---
 

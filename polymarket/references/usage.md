@@ -128,25 +128,53 @@ polymarket clock                              # server time + local clock skew
   adds no error. `errors` is `{}` when all calls succeed.
 - `book` sorts bids and asks best-first (the raw CLOB API returns both
   worst-first) and reports `bestBid`/`bestAsk`/`spread`/`bidDepth`/`askDepth`.
-- `history` uses the Data API v2 endpoint; the final bucket may report
-  `resolutionSeconds: 0`, meaning it is partial.
+- `history` uses Data API v2. `resolutionSeconds: 0` denotes an exact tick,
+  not a full bucket.
 
-## Activity (Data API)
+## Activity (Data API v2)
 
 ```bash
-polymarket trades [--market <ref>] [--user <addr>] [--limit N] [--side BUY|SELL]
+polymarket trades [--market <ref>] [--user <addr>] [--limit N] [--side BUY|SELL] [--taker-only]
 polymarket holders <ref> [--limit N]
-polymarket positions <address> [--limit N] [--sort <field>]
+polymarket positions <address> [--market <ref>] [--limit N] [--sort <field>]
 polymarket closed-positions <address> [--limit N]
-polymarket activity <address> [--limit N] [--type <type>]
-polymarket leaderboard [--period day|week|month|all] [--limit N] [--order pnl|vol]
+polymarket activity <address> [--limit N] [--type <type,...>]
+polymarket leaderboard [--period day|week|month|all] [--limit N] [--order pnl|vol] [--category <name>]
 ```
 
-- `user` is the **proxy wallet** on a Polymarket profile, not the signing EOA.
-- `holders` takes a market ref and converts it to a `conditionId`.
-- Trader PnL: `cashPnl`/`percentPnl` on open positions is unrealised;
-  `realizedPnl` on closed positions is locked in. Neither is a lifetime total and
-  neither nets fees.
+- One page, `--limit` 0–1000. Defaults: 20 for trades, holders and the board;
+  50 for wallet commands. `count` is the returned list length, not the total.
+  Holders return `groups` instead, with up to N **net** balances per token.
+  No offset, cursor flag or automatic page walk. A genuine empty page is valid;
+  HTTP errors and malformed data fail the command.
+- `--fields` projects normalized camelCase rows; for holders select top-level
+  keys such as `slug,groups`. Board `--brief` keeps `rank,proxyWallet,vol,pnl`.
+- `--user` and wallet commands take the profile wallet. Linked-wallet trades,
+  activity and closed positions may have a different `proxyWallet` per row.
+  Times are Unix seconds. `--market` on trades/positions selects a **single**
+  market, not an event id. A token ref selects its parent market, both outcomes.
+- Trades include maker and taker rows by default, unlike the API default.
+  Use `--taker-only` to count fills once. `size` is shares; `price` is USDC/share.
+- `--sort` for positions: `CURRENT_VALUE` (default), `PRICE`, `AVG_PRICE`,
+  `TOKENS`, `UNREALIZED_PNL`, `REALIZED_PNL`, `TOTAL_PNL`, `TIMESTAMP` (descending).
+  `CURRENT`, `AVGPRICE` and `CASHPNL` map to `CURRENT_VALUE`, `AVG_PRICE` and
+  `UNREALIZED_PNL`. No equivalent for `INITIAL`, `PERCENTPNL`, `TITLE` or
+  `RESOLVING`: these fail rather than sorting just the first page.
+- Open positions include unredeemed tokens, even losers. `size` is current
+  shares, `totalBought` cumulative. `currentValue` is the mark; `initialValue`
+  is the fee-exclusive entry basis. `cashPnl` aliases `unrealizedPnl` (USDC);
+  `percentPnl` is already in percent. `realizedPnl` is cumulative **per position**,
+  `totalPnl` includes both. `percentRealizedPnl` is an upstream compatibility
+  field, **not** a realised return. Missing position economics are `null`, not 0.
+  Closed `timestamp` aliases `lastEventAt` (last economic event, 0 if unrecorded),
+  not a guaranteed exit time. Closed positions sort by realised PnL, not time.
+- `--type TRADE,REDEEM` narrows activity. Explicit `DEPOSIT` or `WITHDRAWAL`
+  also enables the required transfer flag. See [api.md](./api.md) for all types.
+  Non-trades may have empty market fields or `price: 0`; use `usdcSize` for cash.
+- Board defaults to `all` / `pnl` / `overall`. `vol` is shares, not dollars.
+  `pnl` is realised for `all`, marked change net of flows for shorter periods.
+  Categories include `sports`, `politics`, `esports`, `combos` (PnL only).
+  Unknown categories may return an empty page.
 
 ## Real time
 
@@ -178,7 +206,7 @@ directly instead of through the CLI:
 - **Gamma returns `outcomes`, `outcomePrices`, and `clobTokenIds` as
   JSON-encoded strings**, not arrays. The CLI parses them into `outcomeTokens[]`.
 - **CLOB returns prices as strings** (`"0.025"`). The CLI converts them to numbers.
-- **`/holders` takes a `conditionId`**, not a token id.
+- **`/v2/holders` takes a `conditionId`**, not a token id.
 - The v1 `clob/prices-history` parameter is named `market` but requires a
   **token id**. The CLI uses the Data API `v2/prices-history` instead.
 - **`comments` is Event-scoped only.** The docs list a `market` value for
