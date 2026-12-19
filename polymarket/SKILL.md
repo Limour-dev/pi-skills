@@ -59,7 +59,8 @@ Event                          e.g. "Who wins the 2028 nomination?"
 | Topic tags | `tags --related <slug>` |
 | Live stream | `watch <ref> --duration 30 --changes-only` |
 
-Trim large payloads with `--fields id,title,volume24hr,liquidity` (or `--brief`).
+Both `search` and `events` support `--fields id,title,volume24hr,liquidity` or
+`--brief` to trim each result without dropping the list.
 
 ## Workflows
 
@@ -89,8 +90,8 @@ the market reading.
 ## Guardrails
 
 - **Read-only.** Never claim to place, cancel, or modify orders.
-- **Never invent prices.** Every number comes from command output. A `null` means
-  no resting orders or no data — say so, do not substitute 0.
+- **Never invent prices.** For `price`, check `errors` before interpreting a `null`:
+  a failed request is not evidence of an empty book. Never substitute 0.
 - Check `closed` / `endDate` before reporting a market as live.
 - Keep page sizes modest (20–50); rate limits are per IP.
 - Answer in the user's language.

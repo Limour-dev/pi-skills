@@ -26,7 +26,10 @@ Each entry looks like:
 }
 ```
 
-- `rank` — position on the HN front page (1 = top).
+- `rank` — original position in the first N HN IDs, even with `--by-score`.
+  Non-stories and missing items leave gaps. Transient HN failures get two retries
+  (10 s per attempt). Missing items are reported on stderr; if all requests fail,
+  the command exits nonzero. When rank 1 is missing use the lowest available rank.
 - `score` — upvotes/points.
 - `descendants` — number of comments.
 

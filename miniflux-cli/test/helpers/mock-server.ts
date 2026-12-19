@@ -19,6 +19,7 @@ export interface MockRoute {
   path: string;
   status?: number;
   json?: unknown;
+  jsonForRequest?: (url: URL) => unknown;
   text?: string;
   contentType?: string;
 }
@@ -61,7 +62,8 @@ export async function startMockServer(routes: MockRoute[]): Promise<MockServer> 
         return;
       }
       res.writeHead(status, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(route.json ?? {}));
+      const json = route.jsonForRequest ? route.jsonForRequest(new URL(url, "http://localhost")) : route.json;
+      res.end(JSON.stringify(json ?? {}));
     });
   });
 

@@ -18,6 +18,7 @@ export interface Extracted {
 
 export async function extractReadable(url: string): Promise<Extracted> {
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(15_000),
     headers: {
       "user-agent":
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122 Safari/537.36",

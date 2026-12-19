@@ -2,9 +2,6 @@
  * Output helpers: JSON for data, plain text for messages and OPML.
  */
 
-/**
- * Output helpers: JSON for data, plain text for messages and OPML.
- */
 import type { EntryFilters } from "../api/types.ts";
 
 export function printJson(data: unknown): void {
@@ -35,37 +32,28 @@ export function sanitizeZeroDates(data: unknown): unknown {
   return data;
 }
 
-/**
- * Compact an entry list payload: keep only a small set of fields per entry.
- * `--compact` style output to cut token usage on large listings.
- */
-export function compactEntries(data: unknown, opts: { plainText?: boolean } = {}): unknown {
-  if (data && typeof data === "object" && "entries" in (data as Record<string, unknown>)) {
-    const obj = data as Record<string, unknown>;
-    const entries = Array.isArray(obj.entries) ? obj.entries : [];
-    return {
-      total: obj.total,
-      entries: entries.map((e) => compactEntry(e as Record<string, unknown>, opts)),
-    };
+type Entry = Record<string, unknown>;
+
+function mapEntries(data: unknown, project: (entry: Entry) => Entry): unknown {
+  if (Array.isArray(data)) return data.map(project);
+  if (data && typeof data === "object" && "entries" in data && Array.isArray(data.entries)) {
+    return { ...data, entries: data.entries.map(project) };
   }
-  if (Array.isArray(data)) return data.map((e) => compactEntry(e as Record<string, unknown>, opts));
   return data;
 }
 
-function compactEntry(e: Record<string, unknown>, opts: { plainText?: boolean }): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const k of ["id", "title", "feed_id", "published_at", "status", "starred"]) {
-    if (e[k] !== undefined) out[k] = e[k];
-  }
-  if (e.feed && typeof e.feed === "object") {
-    const f = e.feed as Record<string, unknown>;
-    out.feed = f.title !== undefined ? { id: f.id, title: f.title } : undefined;
-    if (out.feed === undefined) delete out.feed;
-  }
-  if (opts.plainText && typeof e.content === "string") {
-    out.content = stripHtml(e.content as string);
-  }
-  return out;
+/** Compact is a preset; plain text adds the body to that preset. */
+export function compactEntries(data: unknown, opts: { plainText?: boolean } = {}): unknown {
+  const fields = new Set(["id", "title", "feed_id", "published_at", "status", "starred"]);
+  if (opts.plainText) fields.add("content");
+  return mapEntries(data, (entry) => {
+    const out = pick(entry, fields, opts.plainText);
+    if (entry.feed && typeof entry.feed === "object") {
+      const feed = entry.feed as Entry;
+      if (feed.title !== undefined) out.feed = { id: feed.id, title: feed.title };
+    }
+    return out;
+  });
 }
 
 /** Strip HTML tags from a content string (for --plain-text). */
@@ -90,29 +78,17 @@ export function parseFieldsOption(value: string | undefined): Set<string> | unde
   return new Set(fields);
 }
 
-/**
- * Keep only the requested fields on an entry (or entry list) JSON payload.
- * Returns the (possibly unmodified) value when no fields were requested.
- */
-export function selectEntryFields(data: unknown, fields: Set<string>): unknown {
-  if (Array.isArray(data)) return data.map((e) => pick(e as Record<string, unknown>, fields));
-  if (data && typeof data === "object" && "entries" in (data as Record<string, unknown>)) {
-    const obj = data as Record<string, unknown>;
-    return {
-      total: obj.total,
-      entries: (Array.isArray(obj.entries) ? obj.entries : []).map((e) =>
-        pick(e as Record<string, unknown>, fields),
-      ),
-    };
-  }
-  return data;
+/** Strip HTML independently of projection, but only if content was selected. */
+export function selectEntryFields(data: unknown, fields?: Set<string>, plainText = false): unknown {
+  return mapEntries(data, (entry) => pick(entry, fields, plainText));
 }
 
-function pick(e: Record<string, unknown>, fields: Set<string>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const k of Object.keys(e)) {
-    if (fields.has(k)) out[k] = e[k];
+function pick(entry: Entry, fields?: Set<string>, plainText = false): Entry {
+  const out: Entry = {};
+  for (const key of fields ?? Object.keys(entry)) {
+    if (Object.hasOwn(entry, key)) out[key] = entry[key];
   }
+  if (plainText && typeof out.content === "string") out.content = stripHtml(out.content);
   return out;
 }
 

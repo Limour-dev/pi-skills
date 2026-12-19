@@ -12,6 +12,7 @@
     "cli.ts"
   ],
   "scripts": {
+    "test": "node --test test/*.test.ts",
     "smoke": "bash scripts/smoke-test.sh",
     "typecheck": "tsc --noEmit"
   },

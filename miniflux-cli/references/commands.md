@@ -43,10 +43,15 @@ Filters (all optional):
 
 Output shaping (entry listings / search):
 
-- `--all` — auto-paginate through all results instead of one page
-- `--fields <csv>` — keep only the given entry fields (e.g. `id,title,published_at`)
-- `--compact` — short per-entry summary (id/title/feed/published_at/status)
-- `--plain-text` — strip HTML tags from entry `content`
+- `--all` — fetch all pages from offset 0 (default `--order id`; `--limit` sets
+  page size). The number of unique IDs must match a stable server total. If the
+  total changes or pages repeat or end early, rerun the command. `mark --all`
+  performs the same checks before writing.
+- `--fields <csv>` — select fields from the original entries, overriding `--compact`
+  (e.g. `id,title,url,created_at,content`)
+- `--compact` — short per-entry summary with a minimal feed; adds `content` with `--plain-text`
+- `--plain-text` — strip HTML from `content` without dropping other selected fields.
+  Works alone or with either output option.
 
 Any zero-value timestamps (`0001-01-01T00:00:00Z`) are emitted as `null`.
 

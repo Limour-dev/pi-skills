@@ -22,8 +22,23 @@ run() {
     fail=$((fail + 1))
     return
   fi
-  if ! printf '%s' "$out" | python3 -c "import sys,json; json.load(sys.stdin)" >/dev/null 2>&1; then
-    echo "FAIL  $desc (output was not JSON)"
+  if ! printf '%s' "$out" | python3 -c '
+import sys, json
+data = json.load(sys.stdin)
+command, *args = sys.argv[1:]
+if command in ("search", "events") and ("--fields" in args or "--brief" in args):
+    events = data["events"]
+    assert isinstance(events, list) and len(events) == 2
+    if command == "events":
+        assert data["count"] == len(events)
+    for event in events:
+        assert event["id"] and event["title"]
+        if "--fields" in args:
+            assert set(event) == {"id", "title"}
+        else:
+            assert event["slug"] and "markets" not in event
+' "$@"; then
+    echo "FAIL  $desc (invalid JSON or unexpected content)"
     echo "      $(printf '%s' "$out" | head -c 200)"
     fail=$((fail + 1))
     return
@@ -47,10 +62,12 @@ run_fail() {
 
 echo "== discovery =="
 run "search"                  search fed --limit 1
+run "search --fields"         search bitcoin --limit 2 --fields id,title
+run "search --brief"          search bitcoin --limit 2 --brief
 run "events"                  events --limit 2
 run "events --tag"            events --tag politics --limit 2
 run "events --open --order"   events --open --order volume24hr --limit 2
-run "events --fields"         events --limit 2 --fields id,title,volume24hr
+run "events --fields"         events --limit 2 --fields id,title
 run "events --brief"          events --limit 2 --brief
 run "events --exclude-tag"    events --exclude-tag sports --limit 2
 run "events --min-liquidity"  events --min-liquidity 1000 --limit 2

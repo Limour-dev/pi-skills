@@ -7,6 +7,7 @@
     "hn-briefing": "bin/hn-briefing"
   },
   "scripts": {
+    "test": "node --experimental-strip-types --test test/*.test.ts",
     "smoke": "bash scripts/smoke-test.sh",
     "typecheck": "tsc --noEmit"
   },
@@ -16,6 +17,7 @@
   "keywords": ["hacker-news", "hn", "news", "briefing", "cli"],
   "license": "GPL-3.0",
   "devDependencies": {
+    "@types/node": "^22.20.1",
     "typescript": "^5.5.0"
   }
 }

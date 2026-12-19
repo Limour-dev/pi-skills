@@ -389,8 +389,9 @@ async function printEntryList(
   const { all = false, fields, compact, plainText } = opts;
   const data = all ? await fetchAllEntries(client, filters) : await fetchOnePage(client, filters);
   let out: unknown = sanitizeZeroDates(data);
-  if (compact) out = compactEntries(out, { plainText });
-  if (fields) out = selectEntryFields(out, fields);
+  // Explicit fields replace the compact preset; never project an already trimmed entry.
+  if (compact && !fields) out = compactEntries(out, { plainText });
+  else if (fields || plainText) out = selectEntryFields(out, fields, plainText);
   printJson(out);
 }
 
@@ -404,23 +405,39 @@ async function fetchOnePage(
   return client.getEntries(query);
 }
 
-/**
- * Auto-paginate through all results (--all) and return one combined response.
- * Uses the server `total` as the upper bound and stops early on a short page.
- */
+/** Never print or bulk-mark an incomplete --all result. A server may cap the page size. */
 async function fetchAllEntries(client: MinifluxClient, filters: EntryFilters): Promise<EntryListResponse> {
-  const pageSize = filters.limit ?? 100;
-  const combined: MinifluxEntry[] = [];
-  let total = 0;
+  const limit = filters.limit ?? 100;
+  if (limit <= 0) throw new CliUsageError("--all requires a positive --limit");
+  const order = filters.order ?? "id";
+  const entries = new Map<number, MinifluxEntry>();
+  let total: number | undefined;
   let offset = 0;
   for (;;) {
-    const page = await fetchOnePage(client, { ...filters, offset, limit: pageSize });
-    total = page.total;
-    combined.push(...page.entries);
-    if (page.entries.length < pageSize || combined.length >= total) break;
-    offset += pageSize;
+    const page = await fetchOnePage(client, { ...filters, order, offset, limit });
+    if (!Number.isSafeInteger(page.total) || page.total < 0 || !Array.isArray(page.entries)) {
+      throw new Error(`Invalid --all page at offset ${offset}: expected total and entries`);
+    }
+    total ??= page.total;
+    if (page.total !== total) {
+      throw new Error(`--all total changed from ${total} to ${page.total} at offset ${offset}; retry the query`);
+    }
+    const before = entries.size;
+    for (const entry of page.entries) {
+      if (!Number.isSafeInteger(entry?.id) || entry.id <= 0) {
+        throw new Error(`Invalid --all entry ID at offset ${offset}`);
+      }
+      entries.set(entry.id, entry);
+    }
+    offset += page.entries.length;
+    if (entries.size === total) return { total, entries: [...entries.values()] };
+    if (entries.size === before || offset >= total) {
+      throw new Error(
+        `Incomplete --all pagination: expected ${total} entries, got ${entries.size} unique IDs ` +
+        `from ${offset} rows (duplicate or missing entries); retry the query`,
+      );
+    }
   }
-  return { total, entries: combined };
 }
 
 /** Collect the `id`s of every entry matching `filters` (used by mark --all). */
@@ -537,10 +554,10 @@ Entry filters (for entries / search / feed-entries):
   --starred <bool>  true/false
 
 Entry list output:
-  --all            auto-paginate through all results
-  --fields <csv>   keep only the given entry fields (e.g. id,title,published_at)
+  --all            fetch and verify all pages (default --order id; --limit sets page size)
+  --fields <csv>   select entry fields instead of the --compact preset
   --compact        short summary (id/title/feed/published_at/status)
-  --plain-text     strip HTML from entry content
+  --plain-text     strip HTML from content, with or without --compact
 
 Bulk mark:
   --all            operate on all entries matching the filters

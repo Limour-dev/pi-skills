@@ -94,8 +94,12 @@ the value is in reading the bodies and surfacing insights they'd miss from title
    miniflux search <keyword> --compact --plain-text
    ```
 
-   Note: `--plain-text` works only with `--compact`; plain `miniflux entry <id>` prints
-   raw JSON with HTML.
+   `--plain-text` also works alone. For bodies with source links and ingestion times,
+   select fields explicitly (this overrides the `--compact` preset):
+   ```bash
+   miniflux entries --all --plain-text --fields id,title,url,feed,published_at,created_at,status,content
+   ```
+   `--all` defaults to ID order and fails rather than returning an incomplete list.
 3. **Extract 1–2 hard facts per entry** — concrete numbers, the actual announcement.
 4. **Group by theme, not by feed** — common patterns/causes/contrasts (e.g. "AI talent
    reshuffle"); feed grouping is a database view, theme grouping is a reader view.

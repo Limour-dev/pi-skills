@@ -16,7 +16,10 @@ before(async () => {
   server = await startMockServer([
     { method: "GET", path: "/v1/healthcheck", json: { message: "OK" } },
     { method: "GET", path: "/v1/me", json: { id: 1, username: "limour" } },
-    { method: "GET", path: "/v1/entries", json: { total: 1, entries: [{ id: 5, title: "Hello" }] } },
+    { method: "GET", path: "/v1/entries", json: { total: 1, entries: [{
+      id: 5, title: "Hello", url: "https://example.com/5", created_at: "2026-08-10T00:00:00Z",
+      content: "<p>Some <b>text</b></p>", feed: { id: 7, title: "News" },
+    }] } },
     { method: "GET", path: "/v1/entries/5", json: { id: 5, title: "Hello" } },
     { method: "PUT", path: "/v1/entries", status: 204 },
     { method: "GET", path: "/v1/export/opml", text: "<opml>x</opml>" },
@@ -151,3 +154,65 @@ test("entries --fields keeps only the requested fields", async () => {
   const data = JSON.parse(stdout) as { entries: Array<Record<string, unknown>> };
   assert.deepEqual(Object.keys(data.entries[0]).sort(), ["id", "title"]);
 });
+
+test("plain text works alone and explicit fields override the compact preset", async () => {
+  const plain = await runCli(["entries", "--plain-text"]);
+  assert.equal(plain.code, 0);
+  const entry = JSON.parse(plain.stdout).entries[0];
+  assert.equal(entry.content, "Some text");
+  assert.equal(entry.feed.title, "News");
+  for (const preset of [[], ["--compact"]]) {
+    const { code, stdout } = await runCli([
+      "entries", "--all", ...preset, "--plain-text", "--fields", "id,title,url,created_at,content",
+    ]);
+    assert.equal(code, 0);
+    assert.deepEqual(JSON.parse(stdout), { total: 1, entries: [{
+      id: 5, title: "Hello", url: "https://example.com/5", created_at: "2026-08-10T00:00:00Z", content: "Some text",
+    }] });
+  }
+});
+
+test("--all advances by actual page size and defaults to ID order only when unspecified", async (t) => {
+  const pages = await startMockServer([{
+    method: "GET", path: "/v1/entries",
+    jsonForRequest: ({ searchParams }) => {
+      const offset = Number(searchParams.get("offset"));
+      return { total: 3, entries: [{ id: offset + 1 }] };
+    },
+  }]);
+  t.after(() => pages.close());
+  for (const order of ["id", "title"]) {
+    const sort = order === "id" ? [] : ["--order", order];
+    const { code, stdout } = await runCli(["search", "hello", "--all", "--limit", "8", ...sort], {
+      MINIFLUX_URL: pages.url,
+    });
+    assert.equal(code, 0);
+    assert.deepEqual(JSON.parse(stdout), { total: 3, entries: [{ id: 1 }, { id: 2 }, { id: 3 }] });
+    const queries = pages.requests.slice(-3).map((r) => new URL(r.url, pages.url).searchParams);
+    assert.deepEqual(queries.map((q) => q.get("offset")), ["0", "1", "2"]);
+    assert.ok(queries.every((q) => q.get("order") === order && q.get("search") === "hello"));
+  }
+});
+
+for (const [name, second, message] of [
+  ["drifting total", { total: 5, entries: [{ id: 3 }, { id: 4 }] }, /total changed/],
+  ["repeated page", { total: 4, entries: [{ id: 1 }, { id: 2 }] }, /2 unique IDs/],
+  ["overlap", { total: 4, entries: [{ id: 2 }, { id: 3 }] }, /3 unique IDs/],
+  ["missing page", { total: 4, entries: [] }, /2 unique IDs/],
+] as const) {
+  test(`--all rejects ${name} without printing or marking a partial result`, async (t) => {
+    const pages = await startMockServer([{
+      method: "GET", path: "/v1/entries",
+      jsonForRequest: ({ searchParams }) => searchParams.get("offset") === "0"
+        ? { total: 4, entries: [{ id: 1 }, { id: 2 }] } : second,
+    }]);
+    t.after(() => pages.close());
+    for (const args of [["entries", "--all"], ["mark", "--all", "--status", "read"]]) {
+      const { code, stdout, stderr } = await runCli(args, { MINIFLUX_URL: pages.url });
+      assert.equal(code, 1);
+      assert.equal(stdout, "");
+      assert.match(stderr, message);
+    }
+    assert.ok(pages.requests.every((r) => r.method === "GET"));
+  });
+}

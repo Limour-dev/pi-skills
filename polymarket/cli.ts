@@ -139,37 +139,27 @@ function pickFields(obj: Record<string, unknown>, fields: string[]): Record<stri
   return picked;
 }
 
-/**
- * Project `--fields` / `--brief` onto output. List envelopes look like
- * `{ count, <key>: [...] }`: each item is projected while `count` is kept.
- */
-function projectOutput(data: unknown, fields: string[]): unknown {
-  if (Array.isArray(data)) return data.map((d) => projectOutput(d, fields));
-  if (data === null || typeof data !== "object") return data;
-  const obj = data as Record<string, unknown>;
-  if (typeof obj.count === "number") {
-    const result: Record<string, unknown> = { count: obj.count };
-    for (const [k, v] of Object.entries(obj)) {
-      if (k === "count") continue;
-      if (Array.isArray(v) && (v.length === 0 || (typeof v[0] === "object" && v[0] !== null))) {
-        result[k] = v.map((item) => projectOutput(item, fields));
-      } else if (fields.includes(k)) {
-        result[k] = v;
-      }
+/** Project list items, not the envelope. Search has multiple lists and no count. */
+function projectList(data: Record<string, unknown>, fields: string[]): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (Array.isArray(value)) {
+      result[key] = value.map((item) => item && typeof item === "object" ? pickFields(item, fields) : item);
+    } else if (key === "count" || fields.includes(key)) {
+      result[key] = value;
     }
-    return result;
   }
-  return pickFields(obj, fields);
+  return result;
 }
 
-function out(data: unknown, flags: Flags): void {
+function out(data: Record<string, unknown>, flags: Flags, project = pickFields): void {
   const explicit = str(flags, "fields");
   const selected = explicit
     ? explicit.split(",").map((s) => s.trim()).filter(Boolean)
     : bool(flags, "brief")
       ? BRIEF_FIELDS
       : undefined;
-  const payload = selected ? projectOutput(data, selected) : data;
+  const payload = selected ? project(data, selected) : data;
   process.stdout.write(JSON.stringify(payload, null, bool(flags, "raw") ? 0 : 2) + "\n");
 }
 
@@ -227,20 +217,21 @@ async function cmdSearch(p: Parsed): Promise<void> {
       profiles: res.profiles,
     },
     p.flags,
+    projectList,
   );
 }
 
 async function cmdEvents(p: Parsed): Promise<void> {
   const opts = await listOpts(p, { kind: "events", defaultOpen: true });
   const events = await listEvents(opts);
-  out({ count: events.length, events: events.map(trimEvent) }, p.flags);
+  out({ count: events.length, events: events.map(trimEvent) }, p.flags, projectList);
 }
 
 async function cmdMarkets(p: Parsed): Promise<void> {
   const opts = await listOpts(p, { kind: "markets", defaultOpen: true });
   const order = str(p.flags, "order");
   const markets = order ? await listMarketsLegacy(opts) : await listMarkets(opts);
-  out({ count: markets.length, markets: markets.map(trimMarket) }, p.flags);
+  out({ count: markets.length, markets: markets.map(trimMarket) }, p.flags, projectList);
 }
 
 function validateOrder(kind: "events" | "markets", order: string): void {
@@ -489,7 +480,7 @@ async function cmdTrades(p: Parsed): Promise<void> {
     side: str(p.flags, "side") as PriceSide | undefined,
     takerOnly: bool(p.flags, "taker-only"),
   });
-  out({ count: trades.length, trades }, p.flags);
+  out({ count: trades.length, trades }, p.flags, projectList);
 }
 
 async function cmdHolders(p: Parsed): Promise<void> {
@@ -506,13 +497,13 @@ async function cmdPositions(p: Parsed, closed = false): Promise<void> {
   const rows = closed
     ? await getClosedPositions({ user, limit })
     : await getPositions({ user, limit, sortBy: str(p.flags, "sort") });
-  out({ user, count: rows.length, positions: rows }, p.flags);
+  out({ user, count: rows.length, positions: rows }, p.flags, projectList);
 }
 
 async function cmdActivity(p: Parsed): Promise<void> {
   const user = firstRef(p, "polymarket activity <address>");
   const rows = await getActivity({ user, limit: num(p.flags, "limit", 50), type: str(p.flags, "type") });
-  out({ user, count: rows.length, activity: rows }, p.flags);
+  out({ user, count: rows.length, activity: rows }, p.flags, projectList);
 }
 
 async function cmdLeaderboard(p: Parsed): Promise<void> {
@@ -522,18 +513,18 @@ async function cmdLeaderboard(p: Parsed): Promise<void> {
     orderBy: (str(p.flags, "order") as "pnl" | "vol" | undefined) ?? "pnl",
     category: str(p.flags, "category"),
   });
-  out({ count: rows.length, leaderboard: rows }, p.flags);
+  out({ count: rows.length, leaderboard: rows }, p.flags, projectList);
 }
 
 async function cmdTags(p: Parsed): Promise<void> {
   const related = str(p.flags, "related");
   if (related) {
     const tags = await getRelatedTags(related, num(p.flags, "limit", 20));
-    out({ count: tags.length, tags }, p.flags);
+    out({ count: tags.length, tags }, p.flags, projectList);
     return;
   }
   const tags = await listTags({ limit: num(p.flags, "limit", 100), search: str(p.flags, "search") });
-  out({ count: tags.length, tags }, p.flags);
+  out({ count: tags.length, tags }, p.flags, projectList);
 }
 
 async function cmdComments(p: Parsed): Promise<void> {

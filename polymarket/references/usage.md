@@ -23,7 +23,7 @@ code. `--raw` prints compact JSON; `--pretty` is accepted for symmetry.
 | Flag | Effect |
 | --- | --- |
 | `--market <n\|id\|slug>` | Disambiguate a multi-market event. `<n>` is 1-based. |
-| `--fields a,b,c` | Keep only these **top-level** fields on each output object. For list envelopes (`{count, events:[…]}`) each item is projected and `count` is kept. |
+| `--fields a,b,c` | Keep only these **top-level** fields per object. `events` keeps `count`; `search` projects each item in `events`, `tags` and `profiles` without adding a count. |
 | `--brief` | Preset small field set: `id,title,question,slug,volume24hr,liquidity,bestBid,bestAsk,outcomeTokens,closed,endDate`. |
 | `--raw` | Compact JSON (no pretty-print). Does not trim fields — use `--fields`/`--brief`. |
 | `--pretty` | Accepted; output is pretty by default. |
@@ -123,6 +123,9 @@ polymarket clock                              # server time + local clock skew
 ```
 
 - `price` returns bid/ask/midpoint/spread/last trade/tick size in one call.
+  `errors` maps failed endpoints (e.g. `/price?side=BUY`, `/midpoint`) to reasons.
+  Their values remain `null`; a successful response with an explicit null quote
+  adds no error. `errors` is `{}` when all calls succeed.
 - `book` sorts bids and asks best-first (the raw CLOB API returns both
   worst-first) and reports `bestBid`/`bestAsk`/`spread`/`bidDepth`/`askDepth`.
 - `history` uses the Data API v2 endpoint; the final bucket may report

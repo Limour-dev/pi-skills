@@ -49,10 +49,19 @@ export async function getBooks(tokenIds: string[]): Promise<OrderBook[]> {
 
 export type PriceSide = "BUY" | "SELL";
 
+/** Explicit null is a missing quote; a missing or malformed field is an API error. */
+function quoteNumber(raw: Record<string, unknown>, key: string): number | null {
+  const value = raw[key];
+  if (value === null) return null;
+  const n = typeof value === "string" && value.trim() ? Number(value) : value;
+  if (typeof n === "number" && Number.isFinite(n)) return n;
+  throw new Error(`Missing or invalid numeric field: ${key}`);
+}
+
 /** Best bid (BUY) or best ask (SELL) for one token. */
 export async function getPrice(tokenId: string, side: PriceSide): Promise<number | null> {
   const raw = await getJson<Record<string, unknown>>(`${CLOB}/price` + qs({ token_id: tokenId, side }));
-  return raw.price != null ? Number(raw.price) : null;
+  return quoteNumber(raw, "price");
 }
 
 export async function getPrices(
@@ -72,7 +81,7 @@ export async function getPrices(
 
 export async function getMidpoint(tokenId: string): Promise<number | null> {
   const raw = await getJson<Record<string, unknown>>(`${CLOB}/midpoint` + qs({ token_id: tokenId }));
-  return raw.mid != null ? Number(raw.mid) : null;
+  return quoteNumber(raw, "mid");
 }
 
 export async function getMidpoints(
@@ -88,7 +97,7 @@ export async function getMidpoints(
 
 export async function getSpread(tokenId: string): Promise<number | null> {
   const raw = await getJson<Record<string, unknown>>(`${CLOB}/spread` + qs({ token_id: tokenId }));
-  return raw.spread != null ? Number(raw.spread) : null;
+  return quoteNumber(raw, "spread");
 }
 
 export async function getSpreads(
@@ -107,14 +116,14 @@ export async function getLastTradePrice(
 ): Promise<{ price: number | null; side: PriceSide | null }> {
   const raw = await getJson<Record<string, unknown>>(`${CLOB}/last-trade-price` + qs({ token_id: tokenId }));
   return {
-    price: raw.price != null ? Number(raw.price) : null,
+    price: quoteNumber(raw, "price"),
     side: raw.side != null ? (String(raw.side) as PriceSide) : null,
   };
 }
 
 export async function getTickSize(tokenId: string): Promise<{ minimum_tick_size: number | null }> {
   const raw = await getJson<Record<string, unknown>>(`${CLOB}/tick-size` + qs({ token_id: tokenId }));
-  return { minimum_tick_size: raw.minimum_tick_size != null ? Number(raw.minimum_tick_size) : null };
+  return { minimum_tick_size: quoteNumber(raw, "minimum_tick_size") };
 }
 
 export async function getServerTime(): Promise<number> {
@@ -132,14 +141,24 @@ export async function getPriceSummary(tokenId: string): Promise<{
   lastTradePrice: number | null;
   lastTradeSide: PriceSide | null;
   tickSize: number | null;
+  errors: Record<string, string>;
 }> {
+  const errors: Record<string, string> = {};
+  async function capture<T>(endpoint: string, request: Promise<T>): Promise<T | null> {
+    try {
+      return await request;
+    } catch (error) {
+      errors[endpoint] = error instanceof Error ? error.message : String(error);
+      return null;
+    }
+  }
   const [bid, ask, mid, spread, last, tick] = await Promise.all([
-    getPrice(tokenId, "BUY").catch(() => null),
-    getPrice(tokenId, "SELL").catch(() => null),
-    getMidpoint(tokenId).catch(() => null),
-    getSpread(tokenId).catch(() => null),
-    getLastTradePrice(tokenId).catch(() => ({ price: null, side: null })),
-    getTickSize(tokenId).catch(() => ({ minimum_tick_size: null })),
+    capture("/price?side=BUY", getPrice(tokenId, "BUY")),
+    capture("/price?side=SELL", getPrice(tokenId, "SELL")),
+    capture("/midpoint", getMidpoint(tokenId)),
+    capture("/spread", getSpread(tokenId)),
+    capture("/last-trade-price", getLastTradePrice(tokenId)),
+    capture("/tick-size", getTickSize(tokenId)),
   ]);
   return {
     tokenId,
@@ -147,9 +166,10 @@ export async function getPriceSummary(tokenId: string): Promise<{
     bestAsk: ask,
     midpoint: mid,
     spread,
-    lastTradePrice: last.price,
-    lastTradeSide: last.side,
-    tickSize: tick.minimum_tick_size,
+    lastTradePrice: last?.price ?? null,
+    lastTradeSide: last?.side ?? null,
+    tickSize: tick?.minimum_tick_size ?? null,
+    errors,
   };
 }
 

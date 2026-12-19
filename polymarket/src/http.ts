@@ -29,14 +29,17 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 
 async function request(url: string, init: RequestInit, timeoutMs: number): Promise<unknown> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const timer = setTimeout(() => ctrl.abort(new Error(`Request timed out after ${timeoutMs} ms`)), timeoutMs);
   try {
     const res = await fetch(url, { ...init, signal: ctrl.signal });
     const text = await res.text();
     if (!res.ok) {
       // 404 is a normal "this slug does not exist" signal for the resolver.
       // Report only the path so messages stay readable.
-      throw new NotFoundError(new URL(url).pathname + new URL(url).search);
+      if (res.status === 404) {
+        const { pathname, search } = new URL(url);
+        throw new NotFoundError(pathname + search);
+      }
       throw new ApiError(url, res.status, text);
     }
     try {

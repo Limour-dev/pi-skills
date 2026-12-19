@@ -31,7 +31,8 @@ polymarket price xi-jinping-out-before-2027
   "spread": 0.001,
   "lastTradePrice": 0.025,
   "lastTradeSide": "SELL",
-  "tickSize": 0.001
+  "tickSize": 0.001,
+  "errors": {}
 }
 ```
 

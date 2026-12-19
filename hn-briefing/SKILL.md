@@ -40,10 +40,12 @@ hn-briefing content <url>           # 抓取 URL 并提取可读正文（供摘�
    hn-briefing top 100
    ```
    拿到结构数组，每条含 `rank / title / score / descendants / url / by / time`。
-   若想按热度排序再加 `--by-score`。
+   `top N` 只看原榜前 N 个 ID，保留原始 `rank`；非 story 或缺失项会留下空位，
+   返回条数可能少于 N。单次 API 请求超时 10 秒，临时失败最多重试两次，
+   最终缺失的 ID 和排名写入 stderr。`--by-score` 只改变顺序，不改排名。
 
 2. **挑头条**：默认取 `rank == 1`（HN 排名第一）作为"今日最值得点开的一条"。
-   也可以结合阅读口碑（`descendants` 评论数）判断。
+   若第 1 名缺失，选可用的最高排名并注明原排名。也可以结合 `descendants` 判断。
 
 3. **抓头条正文**：取头条的 `url`，抓正文以便写出有实质内容的摘要：
    ```bash
